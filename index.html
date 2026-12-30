@@ -75,14 +75,21 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .brand-mark { width: 30px; height: 30px; border-radius: 8px; background: var(--lime); display: grid; place-items: center; color: var(--brand); font-weight: 800; }
 .brand-name { font-weight: 700; color: #fff; font-size: 14px; line-height: 1.2; }
 .brand-sub { font-size: 11.5px; color: #9fb8b6; }
-.nav { display: flex; flex-direction: column; gap: 2px; }
+.nav { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.2) transparent; }
 .nav-label { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #7fa09d; padding: 14px 10px 6px; }
 .nav button { all: unset; cursor: pointer; padding: 8px 10px; border-radius: 7px; color: #dfe9e8; font-weight: 500; display: flex; gap: 10px; align-items: center; }
 .nav button:hover { background: rgba(255,255,255,.07); }
 .nav button.active { background: var(--lime); color: var(--brand); }
 .nav button:focus-visible { outline: 2px solid var(--lime); outline-offset: 1px; }
-.side-foot { margin-top: auto; padding: 12px 8px 0; border-top: 1px solid rgba(255,255,255,.1); font-size: 12px; color: #9fb8b6; word-break: break-all; }
-.side-foot button { all: unset; cursor: pointer; color: var(--lime); font-weight: 600; margin-top: 6px; display: inline-block; }
+.side-foot { flex-shrink: 0; margin-top: 12px; padding: 12px 8px 0; border-top: 1px solid rgba(255,255,255,.1); font-size: 12px; color: #9fb8b6; word-break: break-all; }
+.side-foot .who { color: #fff; font-weight: 600; word-break: normal; }
+.side-foot .foot-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.side-foot .foot-btns button { all: unset; cursor: pointer; padding: 6px 10px; border-radius: 7px; font-weight: 600; font-size: 12px; word-break: normal; }
+.side-foot .foot-btns .so { background: var(--lime); color: var(--brand); }
+.side-foot .foot-btns .so:hover { background: #a6f056; }
+.side-foot .foot-btns .cp { border: 1px solid rgba(255,255,255,.28); color: #dfe9e8; }
+.side-foot .foot-btns .cp:hover { background: rgba(255,255,255,.08); }
+.side-foot .foot-btns button:focus-visible { outline: 2px solid var(--lime); outline-offset: 1px; }
 .main { padding: 24px 28px 60px; min-width: 0; }
 .topbar { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
 .topbar .sub { color: var(--ink-3); margin-top: 4px; }
@@ -182,6 +189,11 @@ a.btn.primary { color: #fff; }
 .gap-pill { text-align: center; padding: 7px 0; border-radius: 8px; font-weight: 700; background: var(--muted-bg); }
 .gap-pill.pos { background: #eafbd6; color: var(--lime-ink); }
 @media (max-width: 720px) { .skill-grid { grid-template-columns: 1fr 1fr; } .skill-grid > :first-child { grid-column: 1 / -1; } }
+.pick-list { max-height: 280px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.pick-list label { display: flex; gap: 10px; align-items: flex-start; padding: 8px 12px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.pick-list label:last-child { border-bottom: 0; }
+.pick-list label:hover { background: #fafcfb; }
+.pick-list input { margin-top: 3px; accent-color: var(--brand); }
 .section-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin: 0 0 10px; }
 .sticky-actions { position: sticky; bottom: 0; background: linear-gradient(transparent, var(--bg) 30%); padding: 18px 0 4px; display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
 .banner { padding: 11px 14px; border-radius: 8px; font-size: 13px; display: flex; gap: 10px; align-items: flex-start; }
@@ -489,6 +501,8 @@ function createDemoApi() {
     demoSignIn: role => { me = role === 'admin' ? 'demo.admin@company.com' : 'sana.malik@company.com'; listeners.forEach(f => f({ user: { email: me } })); },
     signInMicrosoft: async () => {}, signInEmail: async () => {}, signInPassword: async () => {},
     changePassword: () => wait(null),
+    mustChangePassword: async () => false,
+    flagPasswordChange: () => wait(null),
     managerLogins: (mode, emails, sendEmail) => {
       requireAdmin();
       const codes = new Set(db.employees.filter(e => e.status === 'active' && e.manager_code).map(e => e.manager_code));
@@ -601,7 +615,6 @@ function createDemoApi() {
       }
       if (p.submit) {
         if (!p.training_not_required && !skills.length) errs.push('Select at least one soft skill, or tick "No soft-skill training required".');
-        if (!p.training_not_required && !p.reason_id) errs.push('Select why these skills are essential for the role.');
         if (!p.technical_skill_id && !p.technical_other && !p.technical_not_required) errs.push('Technical skill: choose a skill, "Other", or "Not required".');
       }
       if (errs.length) return fail(errs.join(' | '));
@@ -766,6 +779,22 @@ function createDemoApi() {
       log(ex ? 'update' : 'insert', table, String(row[key] ?? ''), clean);
       return wait([clean]);
     },
+    deleteConfig: (table, keyVal) => {
+      requireAdmin();
+      const map = { skills: 'skills', reasons: 'reasons', proficiency_levels: 'levels' };
+      const key = table === 'proficiency_levels' ? 'level' : 'id';
+      const before = db[map[table]].length;
+      db[map[table]] = db[map[table]].filter(x => String(x[key]) !== String(keyVal));
+      if (db[map[table]].length === before) return fail('Not found');
+      log('delete', table, String(keyVal), null);
+      return wait(null);
+    },
+    adminLogin: (email, sendEmail) => {
+      requireAdmin();
+      const password = 'Tna' + Math.random().toString(36).slice(2, 10) + '#7';
+      if (sendEmail) db.emailLog.unshift({ id: db.emailLog.length + 1, sent_at: now(), kind: 'credentials', to_email: email, status: 'sent', detail: 'admin login (demo — nothing sent)' });
+      return wait({ email, password, status: 'Created', email_status: sendEmail ? 'Emailed (demo — nothing sent)' : null });
+    },
     auditLog: () => wait(db.audit),
   };
 }
@@ -821,7 +850,22 @@ function createApi(cfg) {
     signInPassword: (email, password) => sb.auth.signInWithPassword({ email, password }).then(unwrap),
     signInEmail: email => sb.auth.signInWithOtp({ email, options: { emailRedirectTo: redirectTo } }).then(unwrap),
     signOut: () => sb.auth.signOut(),
-    changePassword: password => sb.auth.updateUser({ password }).then(unwrap),
+    // Also clears both "must change password" markers set on temporary passwords
+    changePassword: async password => {
+      const r = unwrap(await sb.auth.updateUser({ password, data: { must_change_password: false } }));
+      const email = r?.user?.email?.toLowerCase();
+      if (email) await sb.from('password_change_required').delete().eq('email', email).then(() => null, () => null);
+      return r;
+    },
+    // Managers whose password an administrator created or reset are listed in password_change_required
+    mustChangePassword: async email => {
+      if (!email) return false;
+      const { data, error } = await sb.from('password_change_required').select('email').eq('email', email.toLowerCase()).maybeSingle();
+      return !error && !!data;   // table not set up yet → don't block anyone
+    },
+    flagPasswordChange: emails => sb.from('password_change_required')
+      .upsert(emails.filter(Boolean).map(e => ({ email: e.toLowerCase() })), { onConflict: 'email' }).then(unwrap),
+    adminLogin: (email, sendEmail) => invoke('create-admin-login', { email, send_email: !!sendEmail, site_url: location.origin + location.pathname }),
     // Bulk logins + reminders run in Supabase Edge Functions (admin-only; service key stays server-side)
     managerLogins: (mode, emails, sendEmail) => invoke('create-manager-logins', { mode, emails, send_email: !!sendEmail }),
     reminders: opts => invoke('send-reminders', opts || {}),
@@ -873,6 +917,13 @@ function createApi(cfg) {
       const exists = row.__existing;
       const clean = { ...row }; delete clean.__existing;
       return (exists ? sb.from(table).update(clean).eq(key, row[key]) : sb.from(table).insert(clean)).select().then(unwrap);
+    },
+    deleteConfig: async (table, keyVal) => {
+      const key = table === 'proficiency_levels' ? 'level' : 'id';
+      const rows = unwrap(await sb.from(table).delete().eq(key, keyVal).select());
+      // Row Level Security hides a refused delete as "0 rows deleted" rather than an error
+      if (!rows.length) throw new Error('The database did not allow this delete (administrators have no delete permission on this list yet).');
+      return rows;
     },
     auditLog: () => sb.from('audit_log').select('*').order('at', { ascending: false }).limit(300).then(unwrap),
   };
@@ -957,12 +1008,14 @@ const levelLabel = l => S.cat.levels.find(x => x.level === +l)?.label ?? '';
 
 // ------------------------------------------------------------------ boot & auth
 async function boot() {
-  api.onAuth(async s => { const had = !!S.session; S.session = s; if (!!s !== had) await start(); });
+  api.onAuth(async s => { const had = !!S.session; S.session = s; if (!s) S.pwSet = false; if (!!s !== had) await start(); });
   S.session = await api.session();
   await start();
 }
 async function start() {
   if (!S.session) return renderLogin();
+  // Accounts created with a temporary password must set their own before using the app
+  if (!api.demo && !S.pwSet && (S.session.user?.user_metadata?.must_change_password || await api.mustChangePassword(S.session.user?.email))) return renderSetPassword();
   try {
     [S.ctx, S.cat] = await Promise.all([api.context(), api.catalog()]);
   } catch (e) { return renderFatal(e.message); }
@@ -1008,6 +1061,28 @@ function renderLogin(message) {
     try { await api.signInEmail(email); renderLogin(`Check ${email} for a sign-in link.`); } catch (er) { toast(er.message, 'err'); }
   };
 }
+function renderSetPassword() {
+  const pwStyle = 'width:100%;padding:8px 10px;border:1px solid #cdd5d4;border-radius:8px;min-height:36px';
+  render($app, html`<div class="login"><div class="login-card stack">
+    <div class="row"><div class="brand-mark">✓</div><div><div style="font-weight:700">${CFG.ORG_NAME || ''}</div><div class="muted small">Training Needs Assessment</div></div></div>
+    <div><h1>Set your own password</h1><p class="muted" style="margin:6px 0 0">You signed in with a temporary password. Choose your own password to continue.</p></div>
+    <form id="sp" class="stack">
+      <label class="f"><span>New password</span><input type="password" name="p1" minlength="8" required autocomplete="new-password" style="${pwStyle}"></label>
+      <label class="f"><span>Repeat new password</span><input type="password" name="p2" minlength="8" required autocomplete="new-password" style="${pwStyle}"></label>
+      <div class="hint">At least 8 characters.</div>
+      <button class="btn primary">Save and continue</button></form>
+    <button class="btn ghost sm" id="so">Sign out</button></div></div>`);
+  const f = qs('#sp');
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+    if (f.p1.value !== f.p2.value) return toast('The two passwords do not match', 'err');
+    try {
+      await busy(qs('button', f), () => api.changePassword(f.p1.value));
+      S.pwSet = true; toast('Password saved'); start();
+    } catch (er) { toast(er.message, 'err'); }
+  };
+  qs('#so').onclick = () => api.signOut();
+}
 function renderNotLinked() {
   render($app, html`<div class="login"><div class="login-card stack">
     <h1>Account not linked</h1>
@@ -1046,17 +1121,20 @@ function shell(active, title, sub, actions = '') {
         ${S.ctx.is_admin ? ADMIN_NAV.map(([group, items]) => html`<div class="nav-label">${group}</div>
           ${items.map(([k, l, i]) => html`<button data-go="#/admin/${k}" class="${active === k ? 'active' : ''}">${i} ${l}</button>`)}`) : ''}
       </nav>
-      <div class="side-foot">${api.demo ? html`<span class="demo-flag">DEMO DATA</span><br>` : ''}${S.ctx.employee?.full_name || ''}<br>${S.ctx.email}<br>${CFG.AUTH?.password && !api.demo ? html`<button id="cpw">Change password</button> · ` : ''}<button id="so">Sign out</button></div>
+      <div class="side-foot">${api.demo ? html`<span class="demo-flag">DEMO DATA</span><br>` : ''}${S.ctx.employee?.full_name ? html`<div class="who">${S.ctx.employee.full_name}</div>` : ''}${S.ctx.email}
+        <div class="foot-btns">${CFG.AUTH?.password && !api.demo ? html`<button class="cp" data-cpw>Change password</button>` : ''}<button class="so" data-so>Sign out</button></div></div>
     </aside>
     <main class="main">
       <div class="topbar"><div><h1>${title}</h1>${sub ? html`<div class="sub">${sub}</div>` : ''}</div>
-        <div class="row">${actions}${CYCLE_PAGES.has(active) ? cycleSelect() : ''}</div></div>
+        <div class="row">${actions}${CYCLE_PAGES.has(active) ? cycleSelect() : ''}
+          ${menu(`${S.ctx.employee?.full_name?.split(' ')[0] || 'Account'} ▾`, [
+            ...(CFG.AUTH?.password && !api.demo ? [['Change password', 'data-cpw']] : []), ['Sign out', 'data-so class="danger"']], 'btn')}</div></div>
       <div id="view"></div>
     </main>
   </div>`);
   qsa('[data-go]').forEach(b => b.onclick = () => { location.hash = b.dataset.go; qs('#side').classList.remove('open'); });
-  qs('#so').onclick = () => api.signOut();
-  const cpw = qs('#cpw'); if (cpw) cpw.onclick = changePasswordModal;
+  qsa('[data-so]').forEach(b => b.onclick = () => api.signOut());
+  qsa('[data-cpw]').forEach(b => b.onclick = changePasswordModal);
   qs('#menu').onclick = () => qs('#side').classList.toggle('open');
   const cs = qs('#cycle'); if (cs) cs.onchange = () => { S.cycleId = cs.value; S.cache = {}; A.cycle = cs.value; A.filters = {}; route(); };
   return qs('#view');
@@ -1157,12 +1235,13 @@ function renderAssessmentForm(v, data, { onDone, readOnlyNote } = {}) {
   const edit = !!data.can_edit;
   const soft = S.cat.skills.filter(s => s.kind === 'soft' && (s.active || data.skills.some(x => x.skill_id === s.id)));
   const tech = S.cat.skills.filter(s => s.kind === 'technical' && (s.active || s.id === a.technical_skill_id));
-  const reasons = S.cat.reasons.filter(r => r.active || r.id === a.reason_id);
   const max = c?.max_soft_skills || 3;
+  // "No soft-skill training required" and the training note were removed from the form.
+  // Old records that used them still show a note when viewed read-only.
+  const oldNr = !edit && !!a.training_not_required;
   const state = {
-    nr: !!a.training_not_required,
-    skills: data.skills.length ? data.skills.map(s => ({ skill_id: s.skill_id, current_level: s.current_level, target_level: s.target_level, training_note: s.training_note || '' }))
-                               : [{ skill_id: '', current_level: null, target_level: null, training_note: '' }],
+    skills: data.skills.length ? data.skills.map(s => ({ skill_id: s.skill_id, current_level: s.current_level, target_level: s.target_level }))
+                               : [{ skill_id: '', current_level: null, target_level: null }],
   };
   const techVal = a.technical_not_required ? '__nr' : a.technical_other ? '__other' : (a.technical_skill_id || '');
   const e = data.employee;
@@ -1185,30 +1264,30 @@ function renderAssessmentForm(v, data, { onDone, readOnlyNote } = {}) {
     <div id="err"></div>
 
     <div class="card card-pad">
-      <div class="row between"><div><p class="section-title">Soft skills</p>
-        <div class="muted small">Select up to ${max} soft skills that need training. Selecting one or two is fine.</div></div>
-        <label class="check"><input type="checkbox" id="nr" ${state.nr ? 'checked' : ''} ${dis}> <span>No soft-skill training required</span></label></div>
+      <p class="section-title">Soft skills</p>
+      <div class="muted small">Select up to ${max} soft skills that need training. Selecting one or two is fine.</div>
       <div id="skills" style="margin-top:14px"></div>
       ${edit ? html`<button class="btn sm" id="add" style="margin-top:10px">+ Add soft skill</button>` : ''}
     </div>
 
-    <div class="card card-pad form-grid">
-      <label class="f"><span>Why are these skills essential for the role?</span>
-        <select id="reason" ${dis}><option value="">Select…</option>${reasons.map(r => html`<option value="${r.id}" ${r.id === a.reason_id ? 'selected' : ''}>${r.label}</option>`)}</select></label>
-      <label class="f"><span>Technical skill</span>
-        <select id="tech" ${dis}><option value="">Select…</option>${tech.map(t => html`<option value="${t.id}" ${t.id === techVal ? 'selected' : ''}>${t.name}</option>`)}
-          <option value="__other" ${techVal === '__other' ? 'selected' : ''}>Other (specify)</option><option value="__nr" ${techVal === '__nr' ? 'selected' : ''}>Not required</option></select></label>
-      <label class="f ${techVal === '__other' ? '' : 'hidden'}" id="otherWrap"><span>Specify the tool or skill</span><input type="text" id="other" value="${a.technical_other || ''}" maxlength="120" ${dis}></label>
-      <label class="f" style="grid-column:1/-1"><span>Manager comments <span class="muted">(optional)</span></span><textarea id="comments" maxlength="2000" ${dis}>${a.comments || ''}</textarea></label>
+    <div class="card card-pad">
+        <p class="section-title">Technical skill</p>
+        <label class="f"><span>Technical skill needed</span>
+          <select id="tech" ${dis}><option value="">Select…</option>${tech.map(t => html`<option value="${t.id}" ${t.id === techVal ? 'selected' : ''}>${t.name}</option>`)}
+            <option value="__other" ${techVal === '__other' ? 'selected' : ''}>Other (specify)</option><option value="__nr" ${techVal === '__nr' ? 'selected' : ''}>Not required</option></select></label>
+        <label class="f ${techVal === '__other' ? '' : 'hidden'}" id="otherWrap" style="margin-top:12px"><span>Specify the tool or skill</span><input type="text" id="other" value="${a.technical_other || ''}" maxlength="120" ${dis}></label>
+    </div>
+
+    <div class="card card-pad">
+      <label class="f"><span>Manager comments <span class="muted">(optional)</span></span><textarea id="comments" maxlength="2000" ${dis}>${a.comments || ''}</textarea></label>
     </div>
 
     ${edit ? html`<div class="sticky-actions"><button class="btn" id="draft">Save draft</button><button class="btn primary" id="submit">Submit assessment</button></div>` : ''}
   </div>`);
 
   const box = qs('#skills', v);
-  const levelsFor = (min) => S.cat.levels.filter(l => min == null || l.level > min);
   const drawSkills = () => {
-    if (state.nr) { render(box, html`<div class="muted small">No soft-skill training needed for this employee.</div>`); qs('#add', v)?.classList.add('hidden'); return; }
+    if (oldNr) { render(box, html`<div class="muted small">This earlier record was marked “no soft-skill training required”.</div>`); return; }
     const chosen = state.skills.map(s => s.skill_id);
     render(box, html`${state.skills.map((s, i) => {
       const sk = soft.find(x => x.id === s.skill_id);
@@ -1221,13 +1300,11 @@ function renderAssessmentForm(v, data, { onDone, readOnlyNote } = {}) {
             ${soft.map(o => html`<option value="${o.id}" ${o.id === s.skill_id ? 'selected' : ''} ${chosen.includes(o.id) && o.id !== s.skill_id ? 'disabled' : ''}>${o.name}</option>`)}</select></label>
           <label class="f"><span>Current proficiency</span><select data-f="current_level" ${dis}><option value="">Select…</option>
             ${S.cat.levels.filter(l => l.level < S.cat.levels.at(-1).level || l.level === s.current_level).map(l => html`<option value="${l.level}" ${l.level === s.current_level ? 'selected' : ''}>${l.label}</option>`)}</select></label>
-          <label class="f"><span>Target (6–12 months)</span><select data-f="target_level" ${dis}><option value="">Select…</option>
-            ${levelsFor(s.current_level).map(l => html`<option value="${l.level}" ${l.level === s.target_level ? 'selected' : ''}>${l.label}</option>`)}</select></label>
+          <label class="f"><span>Target proficiency</span><select data-f="target_level" ${dis}><option value="">Select…</option>
+            ${S.cat.levels.filter(l => s.current_level == null || l.level > s.current_level || l.level === s.target_level).map(l => html`<option value="${l.level}" ${l.level === s.target_level ? 'selected' : ''}>${l.label}</option>`)}</select></label>
           <div><div class="small muted" style="margin-bottom:5px;font-weight:600">Gap</div><div class="gap-pill ${gap > 0 ? 'pos' : ''}">${gap == null ? '–' : '+' + gap}</div></div>
         </div>
         ${sk?.description ? html`<div class="hint">${sk.description}</div>` : ''}
-        <label class="f" style="margin-top:10px"><span>Training requirement <span class="muted">(optional)</span></span>
-          <input type="text" data-f="training_note" value="${s.training_note}" maxlength="300" placeholder="${edit ? 'e.g. Workshop, coaching, Moodle course…' : ''}" ${dis}></label>
       </div>`; })}`);
     const add = qs('#add', v); if (add) add.classList.toggle('hidden', state.skills.length >= max);
   };
@@ -1237,23 +1314,22 @@ function renderAssessmentForm(v, data, { onDone, readOnlyNote } = {}) {
   box.addEventListener('change', ev => {
     const row = ev.target.closest('[data-i]'); const f = ev.target.dataset.f; if (!row || !f) return;
     const s = state.skills[+row.dataset.i];
-    s[f] = f === 'skill_id' || f === 'training_note' ? ev.target.value : (ev.target.value ? +ev.target.value : null);
-    if (f === 'current_level' && s.target_level && s.current_level && s.target_level <= s.current_level) s.target_level = null;
-    if (f !== 'training_note') drawSkills();
+    s[f] = f === 'skill_id' ? ev.target.value : (ev.target.value ? +ev.target.value : null);
+    // target must stay above current
+    if (f === 'current_level' && s.current_level != null && s.target_level != null && s.target_level <= s.current_level) s.target_level = null;
+    drawSkills();
   });
-  box.addEventListener('input', ev => { const row = ev.target.closest('[data-i]'); if (row && ev.target.dataset.f === 'training_note') state.skills[+row.dataset.i].training_note = ev.target.value; });
   box.addEventListener('click', ev => { const rm = ev.target.closest('[data-rm]'); if (rm) { state.skills.splice(+rm.dataset.rm, 1); drawSkills(); } });
-  qs('#add', v).onclick = () => { if (state.skills.length < max) { state.skills.push({ skill_id: '', current_level: null, target_level: null, training_note: '' }); drawSkills(); } };
-  qs('#nr', v).onchange = ev => { state.nr = ev.target.checked; if (!state.nr && !state.skills.length) state.skills.push({ skill_id: '', current_level: null, target_level: null, training_note: '' }); drawSkills(); };
+  qs('#add', v).onclick = () => { if (state.skills.length < max) { state.skills.push({ skill_id: '', current_level: null, target_level: null }); drawSkills(); } };
   qs('#tech', v).onchange = ev => qs('#otherWrap', v).classList.toggle('hidden', ev.target.value !== '__other');
 
   const payload = submit => {
     const t = qs('#tech', v).value;
     return {
       cycle_id: S.cycleId, employee_code: e.emp_code, submit,
-      training_not_required: state.nr,
-      skills: state.nr ? [] : state.skills.filter(s => s.skill_id).map(s => ({ ...s })),
-      reason_id: qs('#reason', v).value || null,
+      training_not_required: false,
+      skills: state.skills.filter(s => s.skill_id).map(s => ({ skill_id: s.skill_id, current_level: s.current_level, target_level: s.target_level, training_note: null })),
+      reason_id: a.reason_id || null,   // the Reason question was removed; earlier records keep theirs
       technical_skill_id: t && !t.startsWith('__') ? t : null,
       technical_other: t === '__other' ? qs('#other', v).value.trim() || null : null,
       technical_not_required: t === '__nr',
@@ -1398,7 +1474,7 @@ function employeeModal(e, emps) {
 async function adminManagers() {
   const pw = !!CFG.AUTH?.password;
   const v = shell('managers', 'Managers', 'Everyone with at least one direct report in the HR sheet.',
-    html`${pw ? html`<button class="btn primary" id="aLogin">Create logins</button>` : ''}<button class="btn lime" id="aRem">Send reminder</button>
+    html`<button class="btn" id="aAddMgr">+ Add manager</button>${pw ? html`<button class="btn primary" id="aLogin">Create logins</button>` : ''}<button class="btn lime" id="aRem">Send reminder</button>
     ${pw ? menu('More ▾', [['Reset all passwords', 'id="aReset" class="danger"']], 'btn') : ''}`);
   render(v, html`<div class="muted">Loading…</div>`);
   const [emps, d] = await Promise.all([loadEmployees(true), api.dashboard(S.cycleId)]);
@@ -1429,6 +1505,7 @@ async function adminManagers() {
       `Reset ${plural(targets.length, 'password')}`, true)) return;
     loginsModal('reset', targets, label);
   };
+  qs('#aAddMgr').onclick = () => managerModal(emps);
   const al = qs('#aLogin'); if (al) al.onclick = () => loginsModal('create', null);
   qs('#aRem').onclick = () => remindersModal(null);
   const ar = qs('#aReset'); if (ar) ar.onclick = () => resetFlow(mgrs.filter(m => m.email).map(m => m.email), 'all managers');
@@ -1467,9 +1544,7 @@ async function adminManagers() {
   qs('#tb', v).onclick = async ev => {
     const t = ev.target.closest('[data-team]'), mv = ev.target.closest('[data-move]'), rs = ev.target.closest('[data-reset]');
     if (rs) loginsModal('reset', [rs.dataset.reset], rs.dataset.name);
-    if (t) { const m = mgrs.find(x => x.emp_code === t.dataset.team);
-      modal({ title: `${m.full_name} — direct reports`, wide: true, body: html`<table><thead><tr><th>Employee</th><th>Job title</th><th>Team</th></tr></thead><tbody>
-        ${m.team.map(e => html`<tr><td><b>${e.full_name}</b><div class="sub">${e.emp_code}</div></td><td>${e.job_title}</td><td>${e.sub_department}</td></tr>`)}</tbody></table>` }); }
+    if (t) teamModal(mgrs.find(x => x.emp_code === t.dataset.team));
     if (mv) {
       const from = mgrs.find(x => x.emp_code === mv.dataset.move);
       const mm = modal({ title: `Reassign ${from.team.length} reports from ${from.full_name}`,
@@ -1486,6 +1561,120 @@ async function adminManagers() {
   };
 }
 
+// A manager's direct reports with their assessment status for the selected cycle; submitted ones can be reopened.
+async function teamModal(m) {
+  const c = cycle();
+  const md = modal({ title: `${m.full_name} — direct reports`, wide: true, body: html`<div id="tm"><div class="muted">Loading assessment status…</div></div>` });
+  const box = qs('#tm', md.root);
+  const status = {};
+  try { (await api.exportRows(S.cycleId, true)).forEach(r => { status[r.employee_code] = r.assessment_status; }); }
+  catch (er) { return render(box, html`<div class="banner err">${er.message}</div>`); }
+  const team = [...m.team].sort((a, b) => a.full_name.localeCompare(b.full_name));
+  const done = team.filter(e => status[e.emp_code] === 'submitted').length;
+  render(box, html`<div class="stack">
+    <div class="muted small">${c ? c.name : 'This cycle'} · ${done} of ${team.length} submitted</div>
+    <div class="table-wrap" style="max-height:440px;border:1px solid var(--line);border-radius:8px"><table>
+      <thead><tr><th>Employee</th><th>Job title</th><th>Team</th><th>TNA status</th><th></th></tr></thead><tbody>
+      ${team.map(e => { const st = status[e.emp_code] || 'not_started';
+        return html`<tr><td><b>${e.full_name}</b><div class="sub">${e.emp_code}</div></td><td>${e.job_title}</td><td>${e.sub_department}</td>
+          <td>${chip(st)}</td><td class="right">${st === 'submitted' ? html`<button class="btn sm danger" data-reopen="${e.emp_code}" data-name="${e.full_name}">Reopen</button>` : ''}</td></tr>`; })}
+      </tbody></table></div></div>`);
+  box.onclick = async ev => {
+    const b = ev.target.closest('[data-reopen]'); if (!b) return;
+    const ok = await confirmBox('Reopen assessment?', `${m.full_name} will be able to edit and resubmit the assessment for ${b.dataset.name}. This is recorded in the audit log.`, 'Reopen', true);
+    if (ok) {
+      try {
+        const data = await api.getAssessment(S.cycleId, b.dataset.reopen);
+        await api.reopen(data.assessment.id, `Reopened by administrator from ${m.full_name}'s team view`);
+        toast(`Reopened for ${b.dataset.name}`);
+        await adminManagers();   // refresh the "Assessments done" bars behind the window
+      } catch (er) { toast(er.message, 'err'); }
+    }
+    teamModal(m);   // the confirm box replaced this window, so open it again with fresh status
+  };
+}
+
+// Add a manager by hand: an existing employee or a new person, plus the people who report to them.
+function managerModal(emps) {
+  const active = emps.filter(e => e.status === 'active').sort((a, b) => a.full_name.localeCompare(b.full_name));
+  const byCode = Object.fromEntries(emps.map(e => [e.emp_code, e]));
+  const pw = !!CFG.AUTH?.password;
+  const picked = new Set();
+  const m = modal({ title: 'Add manager', wide: true,
+    body: html`<div class="stack">
+      <div class="banner info">A manager is anyone with at least one direct report. Choose the person, then tick who reports to them. The next HR master upload overwrites these links for anyone listed in the sheet.</div>
+      <div class="row"><label class="check"><input type="radio" name="mm" value="existing" checked> <span>Already in Employees</span></label>
+        <label class="check"><input type="radio" name="mm" value="new"> <span>New person</span></label></div>
+      <div id="mm_ex"><label class="f"><span>Employee</span><input type="text" id="m_pick" list="dl_m_pick" placeholder="Type a name or Employee ID"></label>
+        <datalist id="dl_m_pick">${active.map(x => html`<option value="${x.emp_code}">${x.full_name}</option>`)}</datalist></div>
+      <div id="mm_new" class="form-grid hidden">
+        <label class="f"><span>Employee ID</span><input type="text" id="m_code"></label>
+        <label class="f"><span>Full name</span><input type="text" id="m_name"></label>
+        <label class="f"><span>Email (used to sign in)</span><input type="email" id="m_email"></label>
+        <label class="f"><span>Job title</span><input type="text" id="m_title"></label>
+        <label class="f"><span>Department</span><input type="text" id="m_dept" list="dl_m_dept"></label>
+        <label class="f"><span>Sub-department</span><input type="text" id="m_sub" list="dl_m_sub"></label>
+        <label class="f"><span>Their own line manager <span class="muted">(optional)</span></span><input type="text" id="m_mgr" list="dl_m_pick" placeholder="Type a name or ID"></label>
+        <datalist id="dl_m_dept">${uniq(emps.map(x => x.parent_department)).map(d => html`<option value="${d}">`)}</datalist>
+        <datalist id="dl_m_sub">${uniq(emps.map(x => x.sub_department)).map(d => html`<option value="${d}">`)}</datalist>
+      </div>
+      <div><p class="section-title" style="margin-bottom:6px">Direct reports</p>
+        <div class="row" style="margin-bottom:8px"><input type="search" id="m_q" placeholder="Search name, ID, department…" style="width:260px"><span class="muted small" id="m_cnt">0 selected</span></div>
+        <div class="pick-list" id="m_list"></div></div>
+      ${pw ? html`<label class="check"><input type="checkbox" id="m_login"> <span>Create a login for this manager after saving</span></label>` : ''}
+    </div>`,
+    foot: html`<button class="btn" data-close2>Cancel</button><button class="btn primary" id="m_save">Save manager</button>` });
+  const root = m.root;
+  const val = id => qs(id, root).value.trim() || null;
+  const mode = () => qs('input[name=mm]:checked', root).value;
+  const resolve = txt => { if (!txt) return null; const t = txt.trim();
+    return byCode[t.toUpperCase()] || emps.find(x => x.full_name.toLowerCase() === t.toLowerCase()) || null; };
+  const mgrCode = () => mode() === 'existing' ? resolve(val('#m_pick'))?.emp_code : (val('#m_code') || '').toUpperCase();
+  const drawList = () => {
+    const q = (qs('#m_q', root).value || '').toLowerCase(), self = mgrCode();
+    const list = active.filter(e => e.emp_code !== self && (!q || [e.full_name, e.emp_code, e.parent_department, e.sub_department, e.job_title].join(' ').toLowerCase().includes(q)));
+    render(qs('#m_list', root), list.length ? html`${list.slice(0, 300).map(e => html`<label><input type="checkbox" data-pick="${e.emp_code}" ${picked.has(e.emp_code) ? 'checked' : ''}>
+      <div><b>${e.full_name}</b> <span class="muted small">${e.emp_code}</span><div class="sub small muted">${e.job_title || ''}${e.parent_department ? ' · ' + e.parent_department : ''} · reports to ${byCode[e.manager_code]?.full_name || 'nobody'}</div></div></label>`)}
+      ${list.length > 300 ? html`<div class="empty small">Showing first 300 — search to narrow down.</div>` : ''}` : html`<div class="empty small">No employees match.</div>`);
+    qs('#m_cnt', root).textContent = `${picked.size} selected`;
+  };
+  drawList();
+  qsa('input[name=mm]', root).forEach(r => r.onchange = () => { qs('#mm_ex', root).classList.toggle('hidden', mode() !== 'existing'); qs('#mm_new', root).classList.toggle('hidden', mode() !== 'new'); drawList(); });
+  qs('#m_q', root).oninput = debounce(drawList, 120);
+  qs('#m_pick', root).onchange = drawList;
+  qs('#m_list', root).onchange = ev => { const c = ev.target.closest('[data-pick]'); if (!c) return; c.checked ? picked.add(c.dataset.pick) : picked.delete(c.dataset.pick); qs('#m_cnt', root).textContent = `${picked.size} selected`; };
+  qs('[data-close2]', root).onclick = m.close;
+  qs('#m_save', root).onclick = async ev => {
+    let code, name, email;
+    if (mode() === 'existing') {
+      const e = resolve(val('#m_pick'));
+      if (!e) return toast('Pick the employee from the list', 'err');
+      ({ emp_code: code, full_name: name, email } = e);
+    } else {
+      code = (val('#m_code') || '').toUpperCase(); name = val('#m_name'); email = val('#m_email')?.toLowerCase() || null;
+      if (!code || !name) return toast('Employee ID and full name are required', 'err');
+      if (byCode[code]) return toast(`Employee ID ${code} already exists — choose “Already in Employees”`, 'err');
+    }
+    picked.delete(code);
+    if (!picked.size) return toast('Tick at least one direct report — a manager needs a team to appear on this page', 'err');
+    const wantLogin = !!qs('#m_login', root)?.checked;
+    if (wantLogin && !email) return toast('This person has no email, so a login cannot be created', 'err');
+    let ownMgr = null;
+    if (mode() === 'new' && val('#m_mgr')) { ownMgr = resolve(val('#m_mgr'))?.emp_code; if (!ownMgr) return toast('Their line manager was not found — pick from the list', 'err'); }
+    try {
+      await busy(ev.currentTarget, async () => {
+        if (mode() === 'new') await api.addEmployee({ emp_code: code, full_name: name, email, job_title: val('#m_title'), parent_department: val('#m_dept'),
+          sub_department: val('#m_sub'), manager_code: ownMgr, status: 'active' });
+        for (const r of picked) await api.updateEmployee(r, { manager_code: code });
+      });
+      m.close(); S.cache = {};
+      toast(`${name} added as a manager with ${plural(picked.size, 'direct report')}`);
+      await adminManagers();
+      if (wantLogin) loginsModal('create', [email], name);
+    } catch (er) { toast(er.message, 'err'); }
+  };
+}
+
 // ------------------------------------------------------------------ ADMIN: logins & reminders
 const siteUrl = () => location.origin + location.pathname;
 // Opens the user's mail app (Outlook if it's the default) with the email already written.
@@ -1498,7 +1687,7 @@ Website: ${siteUrl()}
 Email: ${x.email}
 Password: ${x.password}
 
-After signing in, please set your own password using "Change password" (bottom left of the screen).
+When you sign in, you will be asked to set your own password before you can see your team.
 
 Thank you`;
 function reminderEmailText(m, cyc) {
@@ -1540,6 +1729,9 @@ async function loginsModal(mode, emails, name) {
       const r = await busy(ev.currentTarget, () => api.managerLogins(mode, emails || null, send));
       const rows = r.results || [];
       const withPw = rows.filter(x => x.password);
+      // Everyone given a password here must set their own at their next sign-in
+      if (withPw.length) api.flagPasswordChange(withPw.map(x => x.email)).catch(er =>
+        toast('Passwords were set, but the "change password at first sign-in" rule is not switched on yet (run the SQL step): ' + er.message, 'err'));
       const count = f => rows.filter(f).length;
       const copyText = loginEmailText;
       render(box, html`<div class="stack">
@@ -1614,6 +1806,42 @@ Thank you`;
       r.results.forEach(x => { if (x.email) status[x.email] = x.status; });
       draw(); toast(`${r.results.filter(x => x.status === 'Sent').length} reminders sent automatically`);
     } catch (er) { toast(er.message + ' — you can still use the Outlook buttons.', 'err'); }
+  };
+}
+
+const adminLoginText = x => `Hi,
+
+${x.status === 'Password reset' ? 'Your password for the Training Needs Assessment (TNA) system has been reset.' : 'You have been added as an administrator of the Training Needs Assessment (TNA) system.'}
+
+Website: ${siteUrl()}
+Email: ${x.email}
+Temporary password: ${x.password}
+
+When you sign in, you will be asked to set your own password before you can use the system.
+
+Thank you`;
+
+// Creates (or resets) an administrator's login with a temporary password; they must change it at first sign-in.
+async function adminLoginModal(email, isReset) {
+  const ready = await emailReady();
+  const m = modal({ title: isReset ? `New password — ${email}` : `Login for ${email}`, wide: true,
+    body: html`<div class="stack" id="al">
+      <p style="margin:0">${isReset ? 'A new temporary password will be set. Their old password stops working immediately.' : 'A login with a temporary password will be created.'} At first sign-in they must set their own password before they can use the system.</p>
+      <label class="check"><input type="checkbox" id="alMail" ${ready ? 'checked' : 'disabled'}> <span>Email the login details automatically <span class="muted">(needs the automatic email connection${ready ? '' : ' — not set up yet, use Outlook below'})</span></span></label>
+      <div><button class="btn primary" id="alGo">${isReset ? 'Set new password' : 'Create login'}</button></div></div>` });
+  const box = qs('#al', m.root);
+  qs('#alGo', box).onclick = async ev => {
+    try {
+      const x = await busy(ev.currentTarget, () => api.adminLogin(email, qs('#alMail', box).checked));
+      render(box, html`<div class="stack">
+        ${x.email_status?.startsWith('Emailed') ? html`<div class="banner ok">Login details emailed to ${x.email}.</div>`
+          : x.email_status ? html`<div class="banner warn">${x.email_status}. Send it from Outlook instead.</div>` : ''}
+        <div class="banner info">The temporary password is shown only this once.</div>
+        ${resultTable([x], [['Email', r => r.email], ['Temporary password', r => html`<code>${r.password}</code>`], ['Status', r => r.status]])}
+        <div class="row"><a class="btn lime" href="${mailto(x.email, x.status === 'Password reset' ? 'Your TNA password has been reset' : 'Your TNA administrator login', adminLoginText(x))}">${outlookIcon} Send via Outlook</a>
+          <button class="btn" id="alCopy">Copy message</button></div></div>`);
+      qs('#alCopy', box).onclick = async () => { try { await navigator.clipboard.writeText(adminLoginText(x)); toast('Message copied'); } catch { toast('Copy failed', 'err'); } };
+    } catch (er) { toast(er.message, 'err'); }
   };
 }
 
@@ -1871,7 +2099,7 @@ async function adminExport() {
 // ------------------------------------------------------------------ ADMIN: settings
 async function adminSettings() {
   const v = shell('settings', 'Settings', 'Cycles, skills, rating scale, email and administrators.');
-  const tabs = [['cycles', 'Assessment cycles'], ['soft', 'Soft skills'], ['technical', 'Technical skills'], ['reasons', 'Reasons'], ['levels', 'Proficiency scale'], ['email', 'Email & reminders'], ['admins', 'Administrators']];
+  const tabs = [['cycles', 'Assessment cycles'], ['soft', 'Soft skills'], ['technical', 'Technical skills'], ['levels', 'Proficiency scale'], ['email', 'Email & reminders'], ['admins', 'Administrators']];
   S.settingsTab = S.settingsTab || 'cycles';
   render(v, html`<div class="tabs" role="tablist">${tabs.map(([k, l]) => html`<button role="tab" data-t="${k}" class="${S.settingsTab === k ? 'active' : ''}">${l}</button>`)}</div><div id="st"></div>`);
   qs('.tabs', v).onclick = ev => { const b = ev.target.closest('[data-t]'); if (b) { S.settingsTab = b.dataset.t; adminSettings(); } };
@@ -1893,6 +2121,22 @@ async function adminSettings() {
     };
   };
   const activeOpt = [['true', 'Active'], ['false', 'Hidden from forms']];
+  // Remove an item. If any assessment already uses it, it is hidden instead, so past results keep their wording.
+  const removeItem = async ({ table, key, name, used, canHide }) => {
+    if (!await confirmBox(`Remove “${name}”?`, 'Checking first whether any assessment uses it. Items in use are hidden instead of deleted, so past results stay complete.', 'Remove', true)) return;
+    try {
+      const rows = await api.exportRows(null, false);
+      const n = rows.filter(used).length;
+      if (n) {
+        if (!canHide) return toast(`“${name}” is used in ${plural(n, 'assessment row')}, so it can't be removed`, 'err');
+        if (!await confirmBox(`“${name}” is in use`, `It appears in ${plural(n, 'assessment row')}. Hide it instead? It stays on past assessments but managers can't pick it on new ones.`, 'Hide it')) return;
+        await api.saveConfig(table, { [table === 'proficiency_levels' ? 'level' : 'id']: key, active: false, __existing: true });
+        toast(`“${name}” hidden`);
+      } else { await api.deleteConfig(table, key); toast(`“${name}” removed`); }
+      reloadCat();
+    } catch (er) { toast(er.message, 'err'); }
+  };
+  const rowBtns = (id, extra = '') => html`<td class="right nowrap"><button class="btn sm" data-id="${id}">Edit</button> <button class="btn sm danger" data-del="${id}"${raw(extra)}>Remove</button></td>`;
 
   if (t === 'email') {
     render(box, html`<div class="muted">Loading…</div>`);
@@ -1950,32 +2194,60 @@ async function adminSettings() {
     const list = S.cat.skills.filter(s => s.kind === t);
     const fields = [{ key: 'name', label: 'Name' }, { key: 'sort_order', label: 'Display order', type: 'number' },
       { key: 'active', label: 'Status', type: 'select', options: activeOpt, bool: true }, { key: 'description', label: 'Description (shown to managers)', type: 'textarea', wide: true }];
-    render(box, html`<div class="card"><div class="card-head"><span class="muted small">Hidden skills stay on past assessments but can’t be picked on new ones.</span><button class="btn primary sm" id="new">+ Add skill</button></div>
+    const hidden = list.filter(s => !s.active).length;
+    render(box, html`<div class="card"><div class="card-head"><div><b>${plural(list.length, t === 'soft' ? 'soft skill' : 'technical skill')}</b>${hidden ? html` <span class="muted small">(${hidden} hidden)</span>` : ''}
+        <div class="muted small">Hidden skills stay on past assessments but can’t be picked on new ones.</div></div><button class="btn primary sm" id="new">+ Add skill</button></div>
       <table><thead><tr><th>#</th><th>Skill</th><th>Description</th><th>Status</th><th></th></tr></thead><tbody>
-      ${list.map(s => html`<tr><td>${s.sort_order}</td><td><b>${s.name}</b></td><td class="small muted">${s.description || ''}</td><td>${s.active ? chip('active') : html`<span class="chip muted">Hidden</span>`}</td><td class="right"><button class="btn sm" data-id="${s.id}">Edit</button></td></tr>`)}</tbody></table></div>`);
+      ${list.length ? list.map(s => html`<tr><td>${s.sort_order}</td><td><b>${s.name}</b></td><td class="small muted">${s.description || ''}</td><td>${s.active ? chip('active') : html`<span class="chip muted">Hidden</span>`}</td>${rowBtns(s.id)}</tr>`)
+        : html`<tr><td colspan="5" class="empty">No skills yet — add the first one.</td></tr>`}</tbody></table></div>`);
     qs('#new', box).onclick = () => editor('Add skill', fields, { kind: t, active: true, sort_order: list.length + 1 }, 'skills');
-    box.onclick = ev => { const b = ev.target.closest('[data-id]'); if (b) editor('Edit skill', fields, { ...list.find(s => s.id === b.dataset.id), __existing: true }, 'skills'); };
+    box.onclick = ev => {
+      const d = ev.target.closest('[data-del]');
+      if (d) { const s = list.find(x => x.id === d.dataset.del);
+        return removeItem({ table: 'skills', key: s.id, name: s.name, canHide: true, used: r => t === 'soft' ? r.soft_skill === s.name : (r.technical_skill === s.name) }); }
+      const b = ev.target.closest('[data-id]'); if (b) editor('Edit skill', fields, { ...list.find(s => s.id === b.dataset.id), __existing: true }, 'skills'); };
   }
   if (t === 'reasons') {
     const fields = [{ key: 'label', label: 'Reason' }, { key: 'sort_order', label: 'Display order', type: 'number' }, { key: 'active', label: 'Status', type: 'select', options: activeOpt, bool: true }];
     render(box, html`<div class="card"><div class="card-head"><span class="muted small">Options for “Why are these skills essential for the role?”</span><button class="btn primary sm" id="new">+ Add reason</button></div>
-      <table><tbody>${S.cat.reasons.map(r => html`<tr><td><b>${r.label}</b></td><td>${r.active ? chip('active') : html`<span class="chip muted">Hidden</span>`}</td><td class="right"><button class="btn sm" data-id="${r.id}">Edit</button></td></tr>`)}</tbody></table></div>`);
+      <table><tbody>${S.cat.reasons.length ? S.cat.reasons.map(r => html`<tr><td><b>${r.label}</b></td><td>${r.active ? chip('active') : html`<span class="chip muted">Hidden</span>`}</td>${rowBtns(r.id)}</tr>`)
+        : html`<tr><td class="empty">No reasons yet — add the first one.</td></tr>`}</tbody></table></div>`);
     qs('#new', box).onclick = () => editor('Add reason', fields, { active: true, sort_order: S.cat.reasons.length + 1 }, 'reasons');
-    box.onclick = ev => { const b = ev.target.closest('[data-id]'); if (b) editor('Edit reason', fields, { ...S.cat.reasons.find(r => r.id === b.dataset.id), __existing: true }, 'reasons'); };
+    box.onclick = ev => {
+      const d = ev.target.closest('[data-del]');
+      if (d) { const r = S.cat.reasons.find(x => x.id === d.dataset.del); return removeItem({ table: 'reasons', key: r.id, name: r.label, canHide: true, used: x => x.why_essential === r.label }); }
+      const b = ev.target.closest('[data-id]'); if (b) editor('Edit reason', fields, { ...S.cat.reasons.find(r => r.id === b.dataset.id), __existing: true }, 'reasons'); };
   }
   if (t === 'levels') {
     const fields = [{ key: 'level', label: 'Level number', type: 'number' }, { key: 'label', label: 'Label' }, { key: 'description', label: 'Description', type: 'textarea', wide: true }];
-    render(box, html`<div class="card"><div class="card-head"><span class="muted small">Target proficiency must be higher than current. To move to a 1–5 scale, add levels 4 and 5 and relabel.</span><button class="btn primary sm" id="new">+ Add level</button></div>
-      <table><tbody>${S.cat.levels.map(l => html`<tr><td style="width:60px"><b>${l.level}</b></td><td><b>${l.label}</b><div class="sub">${l.description || ''}</div></td><td class="right"><button class="btn sm" data-id="${l.level}">Edit</button></td></tr>`)}</tbody></table></div>`);
-    qs('#new', box).onclick = () => editor('Add level', fields, { level: S.cat.levels.length + 1 }, 'proficiency_levels');
-    box.onclick = ev => { const b = ev.target.closest('[data-id]'); if (b) editor('Edit level', fields.map(f => f.key === 'level' ? { ...f, readonly: true } : f), { ...S.cat.levels.find(l => l.level === +b.dataset.id), __existing: true }, 'proficiency_levels'); };
+    render(box, html`<div class="card"><div class="card-head"><span class="muted small">Managers rate each soft skill's current and target level on this scale; target must be higher than current. To move to a 1–5 scale, add levels 4 and 5 and relabel.</span><button class="btn primary sm" id="new">+ Add level</button></div>
+      <table><tbody>${S.cat.levels.length ? S.cat.levels.map(l => html`<tr><td style="width:60px"><b>${l.level}</b></td><td><b>${l.label}</b><div class="sub">${l.description || ''}</div></td>${rowBtns(l.level)}</tr>`)
+        : html`<tr><td class="empty">No levels yet — add the first one.</td></tr>`}</tbody></table></div>`);
+    qs('#new', box).onclick = () => editor('Add level', fields, { level: (S.cat.levels.at(-1)?.level || 0) + 1 }, 'proficiency_levels');
+    box.onclick = ev => {
+      const d = ev.target.closest('[data-del]');
+      if (d) { const l = S.cat.levels.find(x => x.level === +d.dataset.del);
+        if (S.cat.levels.length <= 1) return toast('Keep at least one proficiency level', 'err');
+        return removeItem({ table: 'proficiency_levels', key: l.level, name: l.label, canHide: false, used: r => r.current_proficiency === l.label || r.target_proficiency === l.label }); }
+      const b = ev.target.closest('[data-id]'); if (b) editor('Edit level', fields.map(f => f.key === 'level' ? { ...f, readonly: true } : f), { ...S.cat.levels.find(l => l.level === +b.dataset.id), __existing: true }, 'proficiency_levels'); };
   }
   if (t === 'admins') {
     const admins = await api.admins();
-    render(box, html`<div class="card"><div class="card-head"><form id="af" class="row"><input type="email" required placeholder="email@company.com" style="width:260px"><button class="btn primary sm">Add administrator</button></form></div>
-      <table><tbody>${admins.map(a => html`<tr><td><b>${a.email}</b><div class="sub">Added ${fmtDay(a.added_at)}${a.added_by ? ' by ' + a.added_by : ''}</div></td><td class="right"><button class="btn sm danger" data-rm="${a.email}">Remove</button></td></tr>`)}</tbody></table></div>`);
-    qs('#af', box).onsubmit = async ev => { ev.preventDefault(); try { await api.addAdmin(qs('input', ev.target).value); toast('Administrator added'); adminSettings(); } catch (er) { toast(er.message, 'err'); } };
-    box.onclick = async ev => { const b = ev.target.closest('[data-rm]'); if (b && await confirmBox('Remove administrator?', `${b.dataset.rm} will lose admin access.`, 'Remove', true)) {
+    const pw = !!CFG.AUTH?.password;
+    render(box, html`<div class="card"><div class="card-head"><form id="af" class="row"><input type="email" id="af_email" required placeholder="email@company.com" style="width:260px">
+        ${pw ? html`<label class="check small"><input type="checkbox" id="af_login" checked> <span>Create a login with a temporary password and send it to them</span></label>` : ''}
+        <button class="btn primary sm">Add administrator</button></form></div>
+      <table><tbody>${admins.map(a => html`<tr><td><b>${a.email}</b><div class="sub">Added ${fmtDay(a.added_at)}${a.added_by ? ' by ' + a.added_by : ''}</div></td>
+        <td class="right nowrap">${pw && a.email !== S.ctx.email ? html`<button class="btn sm" data-alogin="${a.email}">Send new password</button> ` : ''}<button class="btn sm danger" data-rm="${a.email}">Remove</button></td></tr>`)}</tbody></table></div>`);
+    qs('#af', box).onsubmit = async ev => {
+      ev.preventDefault();
+      const email = qs('#af_email', box).value.trim().toLowerCase(), login = !!qs('#af_login', box)?.checked;
+      try { await busy(qs('button', ev.target), () => api.addAdmin(email)); toast('Administrator added'); await adminSettings(); if (login) adminLoginModal(email, false); }
+      catch (er) { toast(er.message, 'err'); }
+    };
+    box.onclick = async ev => {
+      const lg = ev.target.closest('[data-alogin]'); if (lg) return adminLoginModal(lg.dataset.alogin, true);
+      const b = ev.target.closest('[data-rm]'); if (b && await confirmBox('Remove administrator?', `${b.dataset.rm} will lose admin access.`, 'Remove', true)) {
       try { await api.removeAdmin(b.dataset.rm); toast('Removed'); adminSettings(); } catch (er) { toast(er.message, 'err'); } } };
   }
 }
