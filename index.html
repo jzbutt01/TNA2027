@@ -804,7 +804,8 @@ function createDemoApi() {
 // token; the database decides what each user may see or change.
 
 function friendly(error) {
-  const msg = (error?.message || String(error)).replace(/^Please fix: /, '');
+  const msg = (error?.message || String(error)).replace(/^Please fix: /, '')
+    .replace(/^malformed array literal:\s*"(.*)"\s*$/s, '$1');   // the database's rule messages arrive wrapped like this
   const e = new Error(error?.code === '42501' && !/denied|required/i.test(msg)
     ? 'You do not have access to do that.' : msg);
   e.code = error?.code;
@@ -1004,6 +1005,7 @@ function downloadXlsx(fileName, sheets /* [{name, rows:[{}], widths?}] */) {
 // ------------------------------------------------------------------ state
 const S = { session: null, ctx: null, cat: null, cycleId: null, cache: {} };
 const cycle = () => S.cat?.cycles.find(c => c.id === S.cycleId);
+const notAskedReason = () => S.cat?.reasons.find(r => /^not asked$/i.test(String(r.label).trim()));
 const levelLabel = l => S.cat.levels.find(x => x.level === +l)?.label ?? '';
 
 // ------------------------------------------------------------------ boot & auth
@@ -1019,6 +1021,12 @@ async function start() {
   try {
     [S.ctx, S.cat] = await Promise.all([api.context(), api.catalog()]);
   } catch (e) { return renderFatal(e.message); }
+  // The Reason question was removed, but the database still needs a reason on submit:
+  // make sure the "Not asked" reason exists (an administrator is allowed to add it).
+  if (S.ctx.is_admin && !notAskedReason()) {
+    try { await api.saveConfig('reasons', { label: 'Not asked', active: true, sort_order: 99 }); S.cat = await api.catalog(); }
+    catch (e) { console.warn('Could not add the "Not asked" reason:', e.message); }
+  }
   const open = S.cat.cycles.filter(c => c.status === 'open');
   S.cycleId = (S.cat.cycles.find(c => c.id === S.cycleId) || open[0] || S.cat.cycles[0])?.id;
   if (!S.ctx.is_admin && !S.ctx.employee) return renderNotLinked();
@@ -1272,7 +1280,7 @@ function renderAssessmentForm(v, data, { onDone, readOnlyNote } = {}) {
 
     <div class="card card-pad">
         <p class="section-title">Technical skill</p>
-        <label class="f"><span>Technical skill needed</span>
+        <label class="f"><span>Technical skill needed <span class="muted" style="font-weight:500">(Select “Not required” if none apply)</span></span>
           <select id="tech" ${dis}><option value="">Select…</option>${tech.map(t => html`<option value="${t.id}" ${t.id === techVal ? 'selected' : ''}>${t.name}</option>`)}
             <option value="__other" ${techVal === '__other' ? 'selected' : ''}>Other (specify)</option><option value="__nr" ${techVal === '__nr' ? 'selected' : ''}>Not required</option></select></label>
         <label class="f ${techVal === '__other' ? '' : 'hidden'}" id="otherWrap" style="margin-top:12px"><span>Specify the tool or skill</span><input type="text" id="other" value="${a.technical_other || ''}" maxlength="120" ${dis}></label>
@@ -1329,12 +1337,31 @@ function renderAssessmentForm(v, data, { onDone, readOnlyNote } = {}) {
       cycle_id: S.cycleId, employee_code: e.emp_code, submit,
       training_not_required: false,
       skills: state.skills.filter(s => s.skill_id).map(s => ({ skill_id: s.skill_id, current_level: s.current_level, target_level: s.target_level, training_note: null })),
-      reason_id: a.reason_id || null,   // the Reason question was removed; earlier records keep theirs
+      // The Reason question was removed. Earlier records keep theirs; new ones are saved as "Not asked",
+      // because the database still requires a reason on submit.
+      reason_id: a.reason_id || notAskedReason()?.id || null,
       technical_skill_id: t && !t.startsWith('__') ? t : null,
       technical_other: t === '__other' ? qs('#other', v).value.trim() || null : null,
       technical_not_required: t === '__nr',
       comments: qs('#comments', v).value,
     };
+  };
+  // Only the fields on the form are required (comments are optional)
+  const check = () => {
+    const errs = [];
+    const picked = state.skills.filter(s => s.skill_id);
+    if (!picked.length) errs.push('Select at least one soft skill.');
+    picked.forEach((s, i) => {
+      const name = soft.find(x => x.id === s.skill_id)?.name || `Soft skill ${i + 1}`;
+      if (s.current_level == null) errs.push(`${name}: select the current proficiency.`);
+      if (s.target_level == null) errs.push(`${name}: select the target proficiency.`);
+    });
+    if (state.skills.some(s => !s.skill_id) && picked.length) errs.push('Remove the empty soft-skill row, or choose a skill for it.');
+    const t = qs('#tech', v).value;
+    if (!t) errs.push('Technical skill needed: choose a skill, or "Not required".');
+    if (t === '__other' && !qs('#other', v).value.trim()) errs.push('Technical skill needed: type the tool or skill you chose "Other" for.');
+    if (!a.reason_id && !notAskedReason()) errs.push('Setup step missing: an administrator needs to sign in once (or run the "Not asked" SQL step) before assessments can be submitted.');
+    return errs;
   };
   const save = async (submit, btn) => {
     const errBox = qs('#err', v); errBox.innerHTML = '';
@@ -1348,8 +1375,13 @@ function renderAssessmentForm(v, data, { onDone, readOnlyNote } = {}) {
     }
   };
   qs('#draft', v).onclick = ev => save(false, ev.currentTarget);
+  const showErrs = errs => { const errBox = qs('#err', v);
+    render(errBox, html`<div class="banner err"><div><b>Please complete:</b><ul style="margin:6px 0 0;padding-left:18px">${errs.map(m => html`<li>${m}</li>`)}</ul></div></div>`);
+    errBox.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
   qs('#submit', v).onclick = async ev => {
     const btn = ev.currentTarget;
+    const errs = check(); if (errs.length) return showErrs(errs);   // check the form before asking to confirm
+    qs('#err', v).innerHTML = '';
     if (await confirmBox('Submit assessment?', `Once submitted, the assessment for ${e.full_name} is locked. An administrator can reopen it if a correction is needed.`, 'Submit')) save(true, btn);
   };
 }
